@@ -462,6 +462,58 @@ def _open_file_in_os(path: Path) -> None:
         subprocess.run(["xdg-open", str(path)], check=True)
 
 
+@app.command()
+def new(
+    problem_ids: Annotated[
+        Optional[list[int]],
+        typer.Argument(help="一个或多个题目编号（省略时默认给当前练习全部题目建空文件）"),
+    ] = None,
+    all_problems: Annotated[
+        bool, typer.Option("--all", "-a", help="为当前练习所有题目建立空 .cpp 文件")
+    ] = False,
+    contest: Annotated[
+        Optional[int], typer.Option("--contest", "-c", help="指定练习编号（默认当前练习）")
+    ] = None,
+    force: Annotated[bool, typer.Option("--force", "-f", help="若文件已存在则覆盖清空")] = False,
+) -> None:
+    """一键在当前目录建立空的 <题号>.cpp 文件（不传题号或加 --all 即给当前题单全部题目建空文件，已有则不覆盖）。"""
+    try:
+        root = get_workspace_root()
+        target_ids: list[int] = list(problem_ids or [])
+        if all_problems or not target_ids:
+            _, store, client = _open_client()
+            state = store.load_state()
+            cid = contest if contest is not None else state.active_contest_id
+            if cid is None:
+                raise ValueError("尚未选择练习，请先运行 `xdoj use <练习编号>` 或指定 `--contest <编号>`。")
+            with client:
+                problems = client.list_problems(cid)
+            for p in problems:
+                state.problem_index[str(p.id)] = cid
+            store.save_state(state)
+            target_ids = [p.id for p in problems]
+            if not target_ids:
+                console.print(f"[yellow]练习 {cid} 中没有题目。[/yellow]")
+                return
+
+        created = 0
+        skipped = 0
+        for pid in target_ids:
+            target = root / f"{pid}.cpp"
+            if target.exists() and not force:
+                console.print(f"[yellow]⚠ 已存在，跳过：{target.name}[/yellow]")
+                skipped += 1
+                continue
+            target.write_text("", encoding="utf-8")
+            console.print(f"[green]✓ 已创建空文件：{target.name}[/green]")
+            created += 1
+
+        if len(target_ids) > 1:
+            console.print(f"[bold]完成：新建 {created} 个，跳过已存在 {skipped} 个。[/bold]")
+    except Exception as exc:
+        _handle_error(exc)
+
+
 @app.command("open")
 def open_pdf(problem_id: Annotated[int, typer.Argument(help="题目编号")]) -> None:
     """使用系统默认 PDF 阅读器打开题目原版 PDF（支持 Windows / macOS / Linux）。"""
