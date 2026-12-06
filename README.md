@@ -70,12 +70,6 @@ xdoj pull <题号>
 # 拉取当前练习全部未 AC 题：
 xdoj pull --all
 
-# 一键在当前目录给当前练习的全部题目建立空的 <题号>.cpp（已有则不覆盖）
-xdoj new
-# 或指定练习 / 指定单个或多个题号（指定题号时离线可用）：
-xdoj new --contest <练习编号>
-xdoj new <题号> [题号2 ...]
-
 # 查看已提取的题面文本 / 使用系统默认阅读器打开原版 PDF
 xdoj show <题号>
 xdoj open <题号>
