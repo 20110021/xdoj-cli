@@ -70,9 +70,11 @@ xdoj pull <题号>
 # 拉取当前练习全部未 AC 题：
 xdoj pull --all
 
-# 查看已提取的题面文本 / 使用系统默认阅读器打开原版 PDF
+# 查看已提取的题面文本 / 使用系统默认阅读器打开原版 PDF（支持 --all 批量查看/打开）
 xdoj show <题号>
+xdoj show --all
 xdoj open <题号>
+xdoj open --all
 
 # 4. 本地编译并运行样例测试
 xdoj test <题号>

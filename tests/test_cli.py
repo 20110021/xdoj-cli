@@ -286,3 +286,25 @@ def test_cli_open_pdf_cross_platform(monkeypatch, tmp_path: Path):
     res_lin = runner.invoke(cli_mod.app, ["open", "101"])
     assert res_lin.exit_code == 0, res_lin.output
     assert cmds == [["xdg-open", str(pdf)]]
+
+
+def test_cli_show_all_and_open_all(monkeypatch, tmp_path: Path):
+    _, ws = _patch_env(monkeypatch, tmp_path)
+    runner.invoke(cli_mod.app, ["login", "--cookie", "C1"])
+    runner.invoke(cli_mod.app, ["use", "10"])
+    runner.invoke(cli_mod.app, ["pull", "101"])
+    runner.invoke(cli_mod.app, ["pull", "102"])
+
+    res_show = runner.invoke(cli_mod.app, ["show", "--all"])
+    assert res_show.exit_code == 0, res_show.output
+    assert "素数判定" in res_show.output
+    assert "递归计算" in res_show.output
+
+    opened: list[str] = []
+    monkeypatch.setattr(cli_mod.os, "name", "nt")
+    monkeypatch.setattr(cli_mod.os, "startfile", opened.append, raising=False)
+    res_open = runner.invoke(cli_mod.app, ["open", "--all"])
+    assert res_open.exit_code == 0, res_open.output
+    assert len(opened) == 2
+    assert opened[0].endswith("101/statement.pdf") or opened[0].endswith("101\\statement.pdf")
+    assert opened[1].endswith("102/statement.pdf") or opened[1].endswith("102\\statement.pdf")

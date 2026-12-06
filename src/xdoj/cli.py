@@ -412,43 +412,92 @@ def pull(
         _handle_error(exc)
 
 
-@app.command()
-def show(problem_id: Annotated[int, typer.Argument(help="题目编号")]) -> None:
-    """在终端重新查看已拉取的题面、样例和函数题 main.cpp。"""
-    try:
-        store = WorkspaceStore(get_workspace_root())
-        meta = store.load_problem_meta(problem_id)
-        if meta is None:
-            raise ValueError(f"本地尚未缓存题目 {problem_id}，请先运行 `xdoj pull {problem_id}`。")
-        pdir = store.problem_dir(problem_id)
-        txt_path = pdir / "statement.txt"
-        statement = txt_path.read_text(encoding="utf-8") if txt_path.exists() else "(无提取文本)"
-        console.print(
-            Panel(
-                Text(statement.strip() or "(无提取文本)"),
-                title=f"题目 {meta.id} - {escape(meta.title)} ({'函数题' if meta.solution_type == 1 else '完整程序'})",
-                border_style="cyan",
-            )
+def _list_cached_problem_ids(
+    store: WorkspaceStore, contest_id: int | None = None
+) -> list[int]:
+    problems_root = store.xdoj_dir / "problems"
+    if not problems_root.exists():
+        return []
+    target_cid = contest_id if contest_id is not None else store.load_state().active_contest_id
+    all_ids: list[int] = []
+    contest_ids: list[int] = []
+    for child in problems_root.iterdir():
+        if not child.is_dir():
+            continue
+        try:
+            pid = int(child.name)
+        except ValueError:
+            continue
+        all_ids.append(pid)
+        if target_cid is not None:
+            meta = store.load_problem_meta(pid)
+            if meta is not None and meta.contest_id == target_cid:
+                contest_ids.append(pid)
+    all_ids.sort()
+    contest_ids.sort()
+    if contest_id is not None:
+        return contest_ids
+    return contest_ids if contest_ids else all_ids
+
+
+def _show_single_problem(store: WorkspaceStore, problem_id: int) -> None:
+    meta = store.load_problem_meta(problem_id)
+    if meta is None:
+        raise ValueError(f"本地尚未缓存题目 {problem_id}，请先运行 `xdoj pull {problem_id}`。")
+    pdir = store.problem_dir(problem_id)
+    txt_path = pdir / "statement.txt"
+    statement = txt_path.read_text(encoding="utf-8") if txt_path.exists() else "(无提取文本)"
+    console.print(
+        Panel(
+            Text(statement.strip() or "(无提取文本)"),
+            title=f"题目 {meta.id} - {escape(meta.title)} ({'函数题' if meta.solution_type == 1 else '完整程序'})",
+            border_style="cyan",
         )
-        samples = store.load_samples(problem_id)
-        if samples:
-            for s in samples:
-                console.print(
-                    Panel(
-                        f"[bold]输入：[/bold]\n{escape(s.input_text.rstrip())}\n\n[bold]期望输出：[/bold]\n{escape(s.expected_output.rstrip())}",
-                        title=f"样例 #{s.index}",
-                        border_style="blue",
-                    )
-                )
-        main_path = pdir / "main.cpp"
-        if main_path.exists():
+    )
+    samples = store.load_samples(problem_id)
+    if samples:
+        for s in samples:
             console.print(
                 Panel(
-                    Text(main_path.read_text(encoding="utf-8").strip()),
-                    title="官方主程序 main.cpp",
-                    border_style="magenta",
+                    f"[bold]输入：[/bold]\n{escape(s.input_text.rstrip())}\n\n[bold]期望输出：[/bold]\n{escape(s.expected_output.rstrip())}",
+                    title=f"样例 #{s.index}",
+                    border_style="blue",
                 )
             )
+    main_path = pdir / "main.cpp"
+    if main_path.exists():
+        console.print(
+            Panel(
+                Text(main_path.read_text(encoding="utf-8").strip()),
+                title="官方主程序 main.cpp",
+                border_style="magenta",
+            )
+        )
+
+
+@app.command()
+def show(
+    problem_id: Annotated[Optional[int], typer.Argument(help="题目编号")] = None,
+    all_cached: Annotated[
+        bool, typer.Option("--all", "-a", help="依次查看当前练习已拉取的全部题目")
+    ] = False,
+    contest: Annotated[
+        Optional[int], typer.Option("--contest", "-c", help="配合 --all 过滤指定练习编号")
+    ] = None,
+) -> None:
+    """在终端重新查看已拉取的题面、样例和函数题 main.cpp（支持 --all）。"""
+    try:
+        store = WorkspaceStore(get_workspace_root())
+        if all_cached:
+            pids = _list_cached_problem_ids(store, contest_id=contest)
+            if not pids:
+                raise ValueError("本地尚未缓存任何题目，请先运行 `xdoj pull --all`。")
+            for pid in pids:
+                _show_single_problem(store, pid)
+            return
+        if problem_id is None:
+            raise ValueError("请提供题号（如 `xdoj show 458`）或使用 `--all`。")
+        _show_single_problem(store, problem_id)
     except Exception as exc:
         _handle_error(exc)
 
@@ -463,10 +512,33 @@ def _open_file_in_os(path: Path) -> None:
 
 
 @app.command("open")
-def open_pdf(problem_id: Annotated[int, typer.Argument(help="题目编号")]) -> None:
-    """使用系统默认 PDF 阅读器打开题目原版 PDF（支持 Windows / macOS / Linux）。"""
+def open_pdf(
+    problem_id: Annotated[Optional[int], typer.Argument(help="题目编号")] = None,
+    all_cached: Annotated[
+        bool, typer.Option("--all", "-a", help="批量打开当前练习已拉取的全部原版 PDF")
+    ] = False,
+    contest: Annotated[
+        Optional[int], typer.Option("--contest", "-c", help="配合 --all 过滤指定练习编号")
+    ] = None,
+) -> None:
+    """使用系统默认 PDF 阅读器打开题目原版 PDF（支持 Windows / macOS / Linux 与 --all）。"""
     try:
         store = WorkspaceStore(get_workspace_root())
+        if all_cached:
+            pids = _list_cached_problem_ids(store, contest_id=contest)
+            pdf_paths = [
+                p
+                for pid in pids
+                if (p := store.xdoj_dir / "problems" / str(pid) / "statement.pdf").exists()
+            ]
+            if not pdf_paths:
+                raise FileNotFoundError("本地尚未缓存任何 PDF，请先运行 `xdoj pull --all`。")
+            for pdf_path in pdf_paths:
+                _open_file_in_os(pdf_path)
+            console.print(f"[green]✓ 已打开 {len(pdf_paths)} 份 PDF[/green]")
+            return
+        if problem_id is None:
+            raise ValueError("请提供题号（如 `xdoj open 458`）或使用 `--all`。")
         pdf_path = store.xdoj_dir / "problems" / str(problem_id) / "statement.pdf"
         if not pdf_path.exists():
             raise FileNotFoundError(
