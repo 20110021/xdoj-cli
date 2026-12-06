@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "xdoj-cli"
+version = "0.1.0"
+description = "Local CLI workflow for XDOJ (xdoj-ssm)"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "httpx>=0.27",
+    "pypdf>=4.0",
+    "rich>=13.7",
+    "typer>=0.12",
+]
+
+[project.urls]
+Homepage = "https://github.com/20110021/xdoj-cli"
+Repository = "https://github.com/20110021/xdoj-cli"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+xdoj = "xdoj.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/xdoj"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

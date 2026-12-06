@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><title>Submit - XDOJ Team</title></head>
+<body>
+  <form id="submit_form" action="/submission/submit.do" method="post" enctype="multipart/form-data">
+    <input type="hidden" value="0" id="solutionType" name="solutionType" />
+    <input type="hidden" value="10" id="contestId" name="contestId" />
+    <input type="hidden" value="20260000001" id="userId" name="userId" />
+    <input type="hidden" value="CLASS-01" id="classId" name="classId" />
+    <input type="hidden" value="102" id="problemId" name="problemId" />
+    <select id="languageId" name="languageId">
+      <option value="2">GNU C/C++</option>
+    </select>
+  </form>
+  <script>
+    var solutionTypeVal='1';
+    $("#solutionType").val(solutionTypeVal);
+  </script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "totalCount": 2,
+  "totalpages": 1,
+  "page": 1,
+  "data": [
+    {
+      "id": 10,
+      "title": "练习1-函数基础",
+      "running": true,
+      "started": true,
+      "startTime": "2026-10-01 00:00:00",
+      "endTime": "2027-03-01 23:59:00",
+      "languages": [
+        {
+          "id": 2,
+          "name": "GNU C/C++",
+          "compileCmdline": "gcc.exe {srcfile} -lstdc++ -std=c++17 -o {basename}.exe"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "练习2-数组进阶",
+      "running": true,
+      "started": true,
+      "startTime": "2026-11-01 00:00:00",
+      "endTime": "2027-03-01 23:59:00",
+      "languages": [
+        {
+          "id": 2,
+          "name": "GNU C/C++",
+          "compileCmdline": "gcc.exe {srcfile} -lstdc++ -std=c++17 -o {basename}.exe"
+        }
+      ]
+    }
+  ]
+}

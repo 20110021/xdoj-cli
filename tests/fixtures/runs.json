@@ -1,0 +1,23 @@
+{
+  "totalCount": 2,
+  "totalpages": 1,
+  "page": 1,
+  "data": [
+    {
+      "id": 5001,
+      "testcaseId": 1,
+      "testcaseDescription": "常规数据",
+      "runTime": 15,
+      "memory": 76,
+      "result": 6
+    },
+    {
+      "id": 5002,
+      "testcaseId": 2,
+      "testcaseDescription": "边界数据",
+      "runTime": 20,
+      "memory": 80,
+      "result": 1
+    }
+  ]
+}

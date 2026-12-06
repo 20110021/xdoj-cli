@@ -1,0 +1,33 @@
+{
+  "totalCount": 2,
+  "totalpages": 1,
+  "page": 1,
+  "data": [
+    {
+      "id": 101,
+      "title": "素数判定",
+      "solutionType": 0,
+      "timeLimit": 1,
+      "memoryLimit": 100,
+      "difficulty": 1,
+      "userAcceptCount": 1,
+      "ignoreCase": false,
+      "ignoreEmptyLine": false,
+      "ignoreLineLeadingAndTailingSpace": false,
+      "reserveOneSpaceBetweenData": false
+    },
+    {
+      "id": 102,
+      "title": "递归计算",
+      "solutionType": 1,
+      "timeLimit": 1,
+      "memoryLimit": 100,
+      "difficulty": 2,
+      "userAcceptCount": 0,
+      "ignoreCase": false,
+      "ignoreEmptyLine": false,
+      "ignoreLineLeadingAndTailingSpace": false,
+      "reserveOneSpaceBetweenData": false
+    }
+  ]
+}

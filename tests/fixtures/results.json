@@ -1,0 +1,29 @@
+{
+  "totalCount": 2,
+  "totalpages": 1,
+  "page": 1,
+  "data": [
+    {
+      "id": 1002,
+      "contestId": 10,
+      "problemId": 101,
+      "judgement": 2,
+      "judgementText": "结果错误",
+      "points": 0.0,
+      "preprocessResult": 0,
+      "submitTime": "2026-12-06 10:00:00",
+      "language": { "id": 2, "name": "GNU C/C++" }
+    },
+    {
+      "id": 1001,
+      "contestId": 10,
+      "problemId": 101,
+      "judgement": 1,
+      "judgementText": "正确",
+      "points": 100.0,
+      "preprocessResult": 0,
+      "submitTime": "2026-12-06 09:50:00",
+      "language": { "id": 2, "name": "GNU C/C++" }
+    }
+  ]
+}
