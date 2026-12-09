@@ -78,14 +78,14 @@ xdoj open --all
 
 # 4. 本地编译并运行样例测试
 xdoj test <题号>
-# 宽松比对（忽略行尾空格与文末空行）/ 严格逐字节比对：
+# 宽松比对（忽略行首/行尾空格、连续空白与空行）/ 严格逐字节比对：
 xdoj test <题号> --relaxed
 xdoj test <题号> --strict
 
 # 5. 一键测样例 → 全过自动提交 → 实时看评测结果和各测试点详情
 xdoj go <题号>
-# 如需跳过本地测试直接提交：
-xdoj submit <题号> --no-test
+# 如需跳过本地测试直接提交（go 和 submit 均支持）：
+xdoj go <题号> --no-test
 
 # 6. 查看提交历史与单次提交详情
 xdoj status [题号]

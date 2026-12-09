@@ -319,3 +319,47 @@ def test_cli_show_all_and_open_all(monkeypatch, tmp_path: Path):
     assert len(opened) == 2
     assert opened[0].endswith("101/statement.pdf") or opened[0].endswith("101\\statement.pdf")
     assert opened[1].endswith("102/statement.pdf") or opened[1].endswith("102\\statement.pdf")
+
+
+def test_cli_parity_pull_short_a_offline_test_and_status_detail_summary(
+    monkeypatch, tmp_path: Path
+):
+    _, ws = _patch_env(monkeypatch, tmp_path)
+    runner.invoke(cli_mod.app, ["login", "--cookie", "C1"])
+    runner.invoke(cli_mod.app, ["use", "10"])
+
+    # 1. `xdoj pull -a` short option works
+    res_pull = runner.invoke(cli_mod.app, ["pull", "-a"])
+    assert res_pull.exit_code == 0, res_pull.output
+    assert (ws / "102.cpp").exists()
+
+    # 2. `xdoj test` runs completely offline (never constructs HTTP client) when cached
+    runner.invoke(cli_mod.app, ["pull", "101"])
+    (ws / "101.cpp").write_text(
+        '#include <stdio.h>\nint main(){int n;scanf("%d",&n);printf("%s\\n",n==3?"YES":"NO");return 0;}\n',
+        encoding="utf-8",
+    )
+
+    def _forbid_client(*args, **kwargs):
+        raise AssertionError("build_client must not be called for cached local test")
+
+    monkeypatch.setattr(cli_mod, "build_client", _forbid_client)
+    res_test = runner.invoke(cli_mod.app, ["test", "101"])
+    assert res_test.exit_code == 0, res_test.output
+
+    # 3. `xdoj status --detail` renders summary even when compile_output and runs are empty
+    class EmptyDetailClient(StubClient):
+        def list_judge_details(self, submission_id: int):
+            return [JudgeDetail(901, 0, "评测中", 0.0, "")]
+
+        def list_judge_runs(self, submission_id: int):
+            return []
+
+    monkeypatch.setattr(
+        cli_mod,
+        "build_client",
+        lambda cfg, on_update: EmptyDetailClient(cfg, on_update),
+    )
+    res_det = runner.invoke(cli_mod.app, ["status", "--detail", "1001"])
+    assert res_det.exit_code == 0, res_det.output
+    assert "评测中" in res_det.output

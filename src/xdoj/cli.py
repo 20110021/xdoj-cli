@@ -99,7 +99,7 @@ def _render_problems_table(contest_id: int, problems: list[ProblemMeta]) -> None
     console.print(table)
 
 
-def _render_test_report(report: LocalTestReport) -> None:
+def _render_test_report(report: LocalTestReport, match_mode: str = "oj") -> None:
     if not report.compile_result.ok:
         console.print(
             Panel(
@@ -138,7 +138,10 @@ def _render_test_report(report: LocalTestReport) -> None:
             note = ""
         elif c.status == "PE_HINT":
             badge = "[yellow]PE 警告[/yellow]"
-            note = "内容一致但空白格式不同，XDOJ 可能会判格式错误（可用 --relaxed 宽松对比）"
+            if match_mode == "relaxed":
+                note = "内容一致但换行/空白格式不同（如需强制提交可用 --no-test）"
+            else:
+                note = "内容一致但空白格式不同，XDOJ 可能会判格式错误（可用 --relaxed 宽松对比）"
         elif c.status == "TLE":
             badge = "[red]TLE[/red]"
             note = c.stderr
@@ -359,7 +362,7 @@ def list_problems_cmd(
 def pull(
     problem_id: Annotated[Optional[int], typer.Argument(help="题目编号")] = None,
     all_unsolved: Annotated[
-        bool, typer.Option("--all", help="拉取当前练习中全部未 AC 的题目")
+        bool, typer.Option("--all", "-a", help="拉取当前练习中全部未 AC 的题目")
     ] = False,
     contest: Annotated[Optional[int], typer.Option("--contest", "-c", help="指定练习编号")] = None,
 ) -> None:
@@ -554,16 +557,19 @@ def open_pdf(
 def test(
     problem_id: Annotated[int, typer.Argument(help="题目编号")],
     file: Annotated[Optional[Path], typer.Argument(help="源文件路径（默认 <题号>.cpp）")] = None,
-    relaxed: Annotated[bool, typer.Option("--relaxed", help="宽松比对：忽略行尾空格与文末空行")] = False,
+    relaxed: Annotated[bool, typer.Option("--relaxed", help="宽松比对：忽略行首/行尾空格、连续空白与空行")] = False,
     strict: Annotated[bool, typer.Option("--strict", help="严格逐字节比对")] = False,
     compiler: Annotated[Optional[str], typer.Option("--compiler", help="指定 C++ 编译器")] = None,
-    contest: Annotated[Optional[int], typer.Option("--contest", "-c", help="指定练习编号（未拉取时自动拉取）")] = None,
+    contest: Annotated[Optional[int], typer.Option("--contest", "-c", help="指定练习编号（未拉取或切换练习时自动拉取）")] = None,
 ) -> None:
     """本地编译并运行样例测试（函数题自动拼接 main.cpp）。"""
     mode = _resolve_match_mode(relaxed, strict)
     try:
-        cfg, store, client = _open_client()
-        if store.load_problem_meta(problem_id) is None:
+        cfg = load_session(get_session_path())
+        store = WorkspaceStore(get_workspace_root())
+        cached_meta = store.load_problem_meta(problem_id)
+        if cached_meta is None or (contest is not None and cached_meta.contest_id != contest):
+            _, _, client = _open_client()
             with client:
                 pull_problem(client, store, problem_id, contest_id=contest)
         report = run_local_tests(
@@ -573,7 +579,7 @@ def test(
             compiler=compiler or cfg.compiler,
             mode=mode,
         )
-        _render_test_report(report)
+        _render_test_report(report, match_mode=mode)
         if not report.passed:
             raise typer.Exit(1)
     except typer.Exit:
@@ -610,7 +616,7 @@ def _run_submit_flow(
                     on_poll=lambda msg: status.update(msg),
                 )
         if report is not None:
-            _render_test_report(report)
+            _render_test_report(report, match_mode=mode)
             if not report.passed:
                 console.print(
                     "[red]本地测试未通过，已中止提交（如需强制提交可加 `--no-test`）。[/red]"
@@ -669,7 +675,20 @@ def status(
             if detail is not None:
                 details = client.list_judge_details(detail)
                 runs = client.list_judge_runs(detail)
-                _render_judge_details(details[0] if details else None, runs)
+                first = details[0] if details else None
+                if first is not None:
+                    color = "green" if first.judgement == 1 else ("dim" if first.judgement == 0 else "red")
+                    console.print(
+                        Panel(
+                            f"[bold {color}]{escape(first.judgement_text or '未知')}[/bold {color}]  |  得分：[bold]{first.points:g}[/bold]",
+                            title=f"提交 #{detail} 评判摘要",
+                            border_style=color,
+                        )
+                    )
+                elif not runs:
+                    console.print(f"[yellow]提交 #{detail} 暂无评判详情记录。[/yellow]")
+                    return
+                _render_judge_details(first, runs)
                 return
 
             state = store.load_state()
