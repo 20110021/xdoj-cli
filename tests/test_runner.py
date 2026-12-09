@@ -73,11 +73,15 @@ def test_matcher_flags_whitespace_only_presentation_error():
     matched, ws_only = match_output("2 3 5 7 \n", "2 3 5 7\n", strict_flags, mode="oj")
     assert not matched and ws_only
 
-    # Relaxed mode accepts trailing space and extra blank lines
+    # Relaxed mode accepts leading/trailing spaces and extra blank lines
     matched_rel, _ = match_output(
         "2 3 5 7 \n\n", "2 3 5 7\n", strict_flags, mode="relaxed"
     )
     assert matched_rel
+    matched_lead, _ = match_output(
+        "22 28\n 49 64\n", "22 28\n49 64\n", strict_flags, mode="relaxed"
+    )
+    assert matched_lead
 
     # Strict mode rejects trailing newline difference
     matched_st, ws_st = match_output("YES", "YES\n", strict_flags, mode="strict")

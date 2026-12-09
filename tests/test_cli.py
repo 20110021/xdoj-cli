@@ -216,6 +216,17 @@ def test_cli_go_and_submit_render_verdict_and_testcase_table(monkeypatch, tmp_pa
     assert "格式错误" in res_wa.output
     assert "warning: test compile output" in res_wa.output
 
+    # `xdoj go --no-test` must work when local samples fail (matches the CLI hint)
+    (ws / "101.cpp").write_text('#include <stdio.h>\nint main(){printf("BAD\\n");return 0;}\n', encoding="utf-8")
+    monkeypatch.setattr(
+        cli_mod,
+        "build_client",
+        lambda cfg, on_update: StubClient(cfg, on_update, verdict_judgement=1),
+    )
+    res_go_notest = runner.invoke(cli_mod.app, ["go", "101", "--no-test"])
+    assert res_go_notest.exit_code == 0, res_go_notest.output
+    assert "正确" in res_go_notest.output
+
 
 def test_cli_status_and_detail(monkeypatch, tmp_path: Path):
     _patch_env(monkeypatch, tmp_path)

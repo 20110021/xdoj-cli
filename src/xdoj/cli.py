@@ -647,12 +647,13 @@ def go(
     file: Annotated[Optional[Path], typer.Argument(help="源文件路径（默认 <题号>.cpp）")] = None,
     contest: Annotated[Optional[int], typer.Option("--contest", "-c", help="指定练习编号")] = None,
     lang: Annotated[Optional[int], typer.Option("--lang", "-l", help="指定语言 ID")] = None,
+    no_test: Annotated[bool, typer.Option("--no-test", help="跳过本地样例测试直接提交")] = False,
     relaxed: Annotated[bool, typer.Option("--relaxed", help="本地测试采用宽松比对")] = False,
     strict: Annotated[bool, typer.Option("--strict", help="本地测试采用严格逐字节比对")] = False,
     compiler: Annotated[Optional[str], typer.Option("--compiler", help="指定 C++ 编译器")] = None,
 ) -> None:
     """一键闭环：本地编译测样例 → 全过自动提交 → 实时轮询评测结果。"""
-    _run_submit_flow(problem_id, file, contest, lang, False, relaxed, strict, compiler)
+    _run_submit_flow(problem_id, file, contest, lang, no_test, relaxed, strict, compiler)
 
 
 @app.command()

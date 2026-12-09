@@ -135,9 +135,8 @@ def _normalize_oj(text: str, flags: ComparisonFlags) -> str:
 
 def _normalize_relaxed(text: str) -> str:
     norm = text.replace("\r\n", "\n").replace("\r", "\n")
-    lines = [ln.rstrip() for ln in norm.split("\n")]
-    while lines and lines[-1] == "":
-        lines.pop()
+    lines = [re.sub(r"[ \t]+", " ", ln.strip()) for ln in norm.split("\n")]
+    lines = [ln for ln in lines if ln != ""]
     return "\n".join(lines)
 
 
