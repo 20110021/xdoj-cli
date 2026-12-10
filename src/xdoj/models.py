@@ -85,6 +85,7 @@ class ProblemMeta:
     difficulty: int
     accepted: bool
     flags: ComparisonFlags = field(default_factory=ComparisonFlags)
+    contest_title: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -97,6 +98,7 @@ class ProblemMeta:
             "difficulty": self.difficulty,
             "accepted": self.accepted,
             "flags": self.flags.to_dict(),
+            "contest_title": self.contest_title,
         }
 
     @classmethod
@@ -111,6 +113,7 @@ class ProblemMeta:
             difficulty=int(data.get("difficulty", 0)),
             accepted=bool(data.get("accepted", False)),
             flags=ComparisonFlags.from_dict(data.get("flags") or {}),
+            contest_title=str(data.get("contest_title") or ""),
         )
 
 
@@ -184,11 +187,15 @@ class JudgeRun:
 class WorkspaceState:
     active_contest_id: int | None = None
     problem_index: dict[str, int] = field(default_factory=dict)
+    contest_titles: dict[str, str] = field(default_factory=dict)
+    contest_dirs: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "active_contest_id": self.active_contest_id,
             "problem_index": dict(self.problem_index),
+            "contest_titles": dict(self.contest_titles),
+            "contest_dirs": dict(self.contest_dirs),
         }
 
     @classmethod
@@ -197,4 +204,13 @@ class WorkspaceState:
         cid = int(raw_cid) if raw_cid is not None else None
         raw_idx = data.get("problem_index") or {}
         idx = {str(k): int(v) for k, v in raw_idx.items()}
-        return cls(active_contest_id=cid, problem_index=idx)
+        raw_titles = data.get("contest_titles") or {}
+        titles = {str(k): str(v) for k, v in raw_titles.items()}
+        raw_dirs = data.get("contest_dirs") or {}
+        dirs = {str(k): str(v) for k, v in raw_dirs.items()}
+        return cls(
+            active_contest_id=cid,
+            problem_index=idx,
+            contest_titles=titles,
+            contest_dirs=dirs,
+        )

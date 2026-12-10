@@ -86,3 +86,34 @@ def test_save_samples_empty_preserves_existing_manual_samples(tmp_path: Path):
     store.save_samples(105, manual)
     store.save_samples(105, [])
     assert store.load_samples(105) == manual
+
+
+def test_contest_dir_sanitization_collision_and_upward_root_discovery(tmp_path: Path):
+    from xdoj.storage import find_workspace_root, sanitize_contest_dirname
+
+    assert sanitize_contest_dirname("练习5-函数", 630) == "练习5-函数"
+    assert sanitize_contest_dirname('A/B:C*?"<>|  .', 99) == "A_B_C"
+    assert sanitize_contest_dirname("   ...", 99) == "contest-99"
+
+    store = WorkspaceStore(tmp_path)
+    d1 = store.register_contest_dir(10, "练习1-基础")
+    d2 = store.register_contest_dir(20, "练习1-基础")
+    assert d1 == "练习1-基础"
+    assert d2 == "练习1-基础-20"
+    assert store.contest_dirname(10) == "练习1-基础"
+    assert store.contest_dirname(20) == "练习1-基础-20"
+
+    # Upward discovery from contest subfolder finds workspace root containing .xdoj/
+    sub = tmp_path / d1
+    sub.mkdir()
+    assert find_workspace_root(sub) == tmp_path
+    assert find_workspace_root(tmp_path) == tmp_path
+
+    # Preferred source path uses contest subfolder; falls back to legacy flat file if present
+    assert store.preferred_source_path(101, contest_id=10) == sub / "101.cpp"
+    flat = tmp_path / "101.cpp"
+    flat.write_text("// flat\n", encoding="utf-8")
+    assert store.find_existing_source_path(101, contest_id=10) == flat
+    nested = sub / "101.cpp"
+    nested.write_text("// nested\n", encoding="utf-8")
+    assert store.find_existing_source_path(101, contest_id=10) == nested

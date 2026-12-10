@@ -175,17 +175,18 @@ def test_cli_pull_show_and_test_exit_codes(monkeypatch, tmp_path: Path):
 
     res_p = runner.invoke(cli_mod.app, ["pull", "101"])
     assert res_p.exit_code == 0, res_p.output
-    assert (ws / "101.cpp").exists()
+    f101 = ws / "练习1-函数基础" / "101.cpp"
+    assert f101.exists()
 
     res_s = runner.invoke(cli_mod.app, ["show", "101"])
     assert res_s.exit_code == 0
     assert "素数判定" in res_s.output
 
-    (ws / "101.cpp").write_text('#include <stdio.h>\nint main(){printf("WRONG\\n");return 0;}\n', encoding="utf-8")
+    f101.write_text('#include <stdio.h>\nint main(){printf("WRONG\\n");return 0;}\n', encoding="utf-8")
     res_t_fail = runner.invoke(cli_mod.app, ["test", "101"])
     assert res_t_fail.exit_code != 0
 
-    (ws / "101.cpp").write_text(
+    f101.write_text(
         '#include <stdio.h>\nint main(){int n;scanf("%d",&n);printf("%s\\n",n==3?"YES":"NO");return 0;}\n',
         encoding="utf-8",
     )
@@ -256,7 +257,7 @@ def test_cli_renders_square_brackets_in_code_and_diagnostics_without_markup_cras
     assert res_show.exit_code == 0, res_show.output
     assert "[/bold]" in res_show.output
 
-    (ws / "101.cpp").write_text("int main(){ int a[5]; [/bold] return 0; }\n", encoding="utf-8")
+    (ws / "练习1-函数基础" / "101.cpp").write_text("int main(){ int a[5]; [/bold] return 0; }\n", encoding="utf-8")
     res_test = runner.invoke(cli_mod.app, ["test", "101"])
     assert res_test.exit_code == 1
     assert "编译失败" in res_test.output
@@ -328,14 +329,14 @@ def test_cli_parity_pull_short_a_offline_test_and_status_detail_summary(
     runner.invoke(cli_mod.app, ["login", "--cookie", "C1"])
     runner.invoke(cli_mod.app, ["use", "10"])
 
-    # 1. `xdoj pull -a` short option works
+    # 1. `xdoj pull -a` short option works and scaffolds inside contest folder
     res_pull = runner.invoke(cli_mod.app, ["pull", "-a"])
     assert res_pull.exit_code == 0, res_pull.output
-    assert (ws / "102.cpp").exists()
+    assert (ws / "练习1-函数基础" / "102.cpp").exists()
 
     # 2. `xdoj test` runs completely offline (never constructs HTTP client) when cached
     runner.invoke(cli_mod.app, ["pull", "101"])
-    (ws / "101.cpp").write_text(
+    (ws / "练习1-函数基础" / "101.cpp").write_text(
         '#include <stdio.h>\nint main(){int n;scanf("%d",&n);printf("%s\\n",n==3?"YES":"NO");return 0;}\n',
         encoding="utf-8",
     )
@@ -363,3 +364,34 @@ def test_cli_parity_pull_short_a_offline_test_and_status_detail_summary(
     res_det = runner.invoke(cli_mod.app, ["status", "--detail", "1001"])
     assert res_det.exit_code == 0, res_det.output
     assert "评测中" in res_det.output
+
+
+def test_cli_organize_and_subfolder_execution(monkeypatch, tmp_path: Path):
+    _, ws = _patch_env(monkeypatch, tmp_path)
+    runner.invoke(cli_mod.app, ["login", "--cookie", "C1"])
+    runner.invoke(cli_mod.app, ["use", "10"])
+
+    # Legacy flat file in workspace root
+    flat = ws / "101.cpp"
+    flat.write_text(
+        '#include <stdio.h>\nint main(){int n;scanf("%d",&n);printf("%s\\n",n==3?"YES":"NO");return 0;}\n',
+        encoding="utf-8",
+    )
+    runner.invoke(cli_mod.app, ["pull", "101"])
+
+    # Dry run does not move file
+    res_dry = runner.invoke(cli_mod.app, ["organize", "--dry-run"])
+    assert res_dry.exit_code == 0, res_dry.output
+    assert flat.exists()
+
+    # Real organize moves 101.cpp into contest folder
+    res_org = runner.invoke(cli_mod.app, ["organize"])
+    assert res_org.exit_code == 0, res_org.output
+    nested = ws / "练习1-函数基础" / "101.cpp"
+    assert nested.exists() and not flat.exists()
+
+    # Running `xdoj test 101` from INSIDE the contest subfolder works via upward .xdoj discovery
+    monkeypatch.chdir(nested.parent)
+    monkeypatch.setattr(cli_mod, "get_workspace_root", lambda: cli_mod.find_workspace_root(Path.cwd()))
+    res_sub = runner.invoke(cli_mod.app, ["test", "101"])
+    assert res_sub.exit_code == 0, res_sub.output

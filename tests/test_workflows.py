@@ -160,8 +160,9 @@ def test_pull_never_overwrites_existing_source_file(tmp_path: Path):
 
     res102 = pull_problem(client, store, 102, contest_id=10)
     assert res102.created_template
-    assert (tmp_path / "102.cpp").exists()
-    assert "double compute(int n)" in (tmp_path / "102.cpp").read_text(encoding="utf-8")
+    assert res102.source_path == tmp_path / "练习1" / "102.cpp"
+    assert (tmp_path / "练习1" / "102.cpp").exists()
+    assert "double compute(int n)" in (tmp_path / "练习1" / "102.cpp").read_text(encoding="utf-8")
     assert (tmp_path / ".xdoj" / "problems" / "102" / "main.cpp").exists()
 
 
@@ -243,3 +244,51 @@ def test_submit_polls_until_judged_and_fetches_compile_and_runs_on_non_ac(tmp_pa
     assert outcome.runs[0].result_text == "格式错误"
     assert client.judge_detail_calls == [501]
     assert client.judge_run_calls == [501]
+
+
+def test_organize_workspace_moves_flat_files_safely_and_supports_dry_run(tmp_path: Path):
+    from xdoj.workflows import organize_workspace
+
+    store = WorkspaceStore(tmp_path)
+    store.save_state(
+        WorkspaceState(
+            active_contest_id=20,
+            problem_index={"101": 10, "102": 10, "201": 20},
+        )
+    )
+    (tmp_path / "101.cpp").write_text("// p101\n", encoding="utf-8")
+    (tmp_path / "102.cpp").write_text("// p102 flat\n", encoding="utf-8")
+    (tmp_path / "201.cpp").write_text("// p201\n", encoding="utf-8")
+    (tmp_path / "999.cpp").write_text("// unknown\n", encoding="utf-8")
+    (tmp_path / "notes.cpp").write_text("// non-numeric ignored\n", encoding="utf-8")
+
+    # Pre-existing target for 102 must NOT be overwritten
+    (tmp_path / "练习1-函数").mkdir()
+    (tmp_path / "练习1-函数" / "102.cpp").write_text("// keep existing target\n", encoding="utf-8")
+
+    client = FakeClient(
+        [_contest(10, "练习1-函数"), _contest(20, "练习2-数组")],
+        {10: [_prob(101, 10, "A"), _prob(102, 10, "B")], 20: [_prob(201, 20, "C")]},
+    )
+
+    # Dry run must not move any files
+    plan = organize_workspace(store, client=client, dry_run=True)
+    by_pid = {item.problem_id: item for item in plan}
+    assert by_pid[101].status == "planned"
+    assert by_pid[102].status == "skipped_exists"
+    assert by_pid[201].status == "planned"
+    assert by_pid[999].status == "skipped_unknown"
+    assert (tmp_path / "101.cpp").exists()
+
+    # Real run moves 101 and 201, preserves 102 target, leaves 999 and notes.cpp in place
+    done = organize_workspace(store, client=client, dry_run=False)
+    done_by_pid = {item.problem_id: item for item in done}
+    assert done_by_pid[101].status == "moved"
+    assert done_by_pid[201].status == "moved"
+    assert done_by_pid[102].status == "skipped_exists"
+    assert (tmp_path / "练习1-函数" / "101.cpp").read_text(encoding="utf-8") == "// p101\n"
+    assert (tmp_path / "练习2-数组" / "201.cpp").read_text(encoding="utf-8") == "// p201\n"
+    assert (tmp_path / "练习1-函数" / "102.cpp").read_text(encoding="utf-8") == "// keep existing target\n"
+    assert (tmp_path / "102.cpp").exists()
+    assert (tmp_path / "999.cpp").exists()
+    assert (tmp_path / "notes.cpp").exists()

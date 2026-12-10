@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -70,6 +71,37 @@ class SubmitOutcome:
     timed_out: bool = False
 
 
+@dataclass
+class OrganizeItem:
+    problem_id: int
+    src: Path
+    dst: Path | None
+    status: str  # "moved" | "planned" | "skipped_exists" | "skipped_unknown"
+    reason: str = ""
+
+
+def sync_contest_dirs(client: XDOJClientProto, store: WorkspaceStore) -> list[Contest]:
+    """Fetch contests from XDOJ and cache their titles and sanitized folder names."""
+    contests = client.list_contests()
+    for c in contests:
+        store.register_contest_dir(c.id, c.title)
+    return contests
+
+
+def ensure_contest_dir(
+    client: XDOJClientProto, store: WorkspaceStore, contest_id: int
+) -> str:
+    """Return the cached folder name for contest_id, fetching contest titles once if missing."""
+    existing = store.contest_dirname(contest_id)
+    if existing:
+        return existing
+    sync_contest_dirs(client, store)
+    resolved = store.contest_dirname(contest_id)
+    if resolved:
+        return resolved
+    return store.register_contest_dir(contest_id, "")
+
+
 def resolve_problem_meta(
     client: XDOJClientProto,
     store: WorkspaceStore,
@@ -115,13 +147,14 @@ def resolve_problem_meta(
             return found
 
     # 5. Scan running contests (then non-running if none found)
-    contests = client.list_contests()
+    contests = sync_contest_dirs(client, store)
     running_matches: list[ProblemMeta] = []
     other_matches: list[ProblemMeta] = []
     for contest in contests:
         problems = client.list_problems(contest.id)
         for p in problems:
             if p.id == problem_id:
+                p.contest_title = contest.title
                 if contest.running:
                     running_matches.append(p)
                 else:
@@ -146,8 +179,13 @@ def pull_problem(
     problem_id: int,
     contest_id: int | None = None,
 ) -> PullResult:
-    """Download problem PDF, extract text & samples, download main.cpp if snippet, and non-destructively scaffold <pid>.cpp."""
+    """Download problem PDF, extract text & samples, download main.cpp if snippet, and non-destructively scaffold <contest_dir>/<pid>.cpp."""
     meta = resolve_problem_meta(client, store, problem_id, contest_id=contest_id)
+    ensure_contest_dir(client, store, meta.contest_id)
+    state = store.load_state()
+    if not meta.contest_title:
+        meta.contest_title = state.contest_titles.get(str(meta.contest_id), "")
+
     pdir = store.problem_dir(problem_id)
 
     pdf_bytes = client.download_problem_pdf(problem_id)
@@ -170,16 +208,23 @@ def pull_problem(
     state.problem_index[str(problem_id)] = meta.contest_id
     store.save_state(state)
 
-    source_path = store.root / f"{problem_id}.cpp"
+    preferred = store.preferred_source_path(problem_id, contest_id=meta.contest_id)
+    legacy_flat = store.root / f"{problem_id}.cpp"
     created_template = False
-    if not source_path.exists():
+    if preferred.exists():
+        source_path = preferred
+    elif legacy_flat.exists():
+        source_path = legacy_flat
+    else:
+        preferred.parent.mkdir(parents=True, exist_ok=True)
         tpl = generate_cpp_template(
             problem_id=problem_id,
             title=meta.title,
             solution_type=meta.solution_type,
             main_cpp=main_cpp,
         )
-        source_path.write_text(tpl, encoding="utf-8")
+        preferred.write_text(tpl, encoding="utf-8")
+        source_path = preferred
         created_template = True
 
     return PullResult(
@@ -199,13 +244,18 @@ def run_local_tests(
     compiler: str = "g++",
     mode: str = "oj",
     timeout_override: float | None = None,
+    cwd: Path | None = None,
 ) -> LocalTestReport:
     """Compile and run all cached local samples for problem_id."""
     meta = store.load_problem_meta(problem_id)
     if meta is None:
         raise ValueError(f"本地尚未缓存题目 {problem_id}，请先运行 `xdoj pull {problem_id}`。")
 
-    src = source_path if source_path is not None else (store.root / f"{problem_id}.cpp")
+    src = (
+        source_path
+        if source_path is not None
+        else store.find_existing_source_path(problem_id, contest_id=meta.contest_id, cwd=cwd)
+    )
     if not src.exists():
         raise FileNotFoundError(f"未找到源文件：{src}")
 
@@ -274,16 +324,37 @@ def submit_and_poll(
     poll_timeout: float = 60.0,
     sleep_fn: Callable[[float], None] = time.sleep,
     on_poll: Callable[[str], None] | None = None,
+    cwd: Path | None = None,
 ) -> tuple[LocalTestReport | None, SubmitOutcome | None]:
     """Optionally test locally, then submit solution and poll XDOJ until judged."""
-    src = source_path if source_path is not None else (store.root / f"{problem_id}.cpp")
-    if not src.exists():
-        raise FileNotFoundError(f"未找到源文件：{src}")
+    if source_path is not None and not source_path.exists():
+        raise FileNotFoundError(f"未找到源文件：{source_path}")
 
     meta = store.load_problem_meta(problem_id)
     if meta is None or (contest_id is not None and meta.contest_id != contest_id):
-        pull_res = pull_problem(client, store, problem_id, contest_id=contest_id)
+        resolved_meta = resolve_problem_meta(client, store, problem_id, contest_id=contest_id)
+        ensure_contest_dir(client, store, resolved_meta.contest_id)
+        src = (
+            source_path
+            if source_path is not None
+            else store.find_existing_source_path(
+                problem_id, contest_id=resolved_meta.contest_id, cwd=cwd
+            )
+        )
+        if not src.exists():
+            raise FileNotFoundError(f"未找到源文件：{src}")
+        pull_res = pull_problem(client, store, problem_id, contest_id=resolved_meta.contest_id)
         meta = pull_res.meta
+    else:
+        src = (
+            source_path
+            if source_path is not None
+            else store.find_existing_source_path(
+                problem_id, contest_id=meta.contest_id, cwd=cwd
+            )
+        )
+        if not src.exists():
+            raise FileNotFoundError(f"未找到源文件：{src}")
 
     test_report: LocalTestReport | None = None
     if run_tests_first:
@@ -365,3 +436,106 @@ def submit_and_poll(
         server_info=server_info,
         timed_out=False,
     )
+
+
+def organize_workspace(
+    store: WorkspaceStore,
+    client: XDOJClientProto | None = None,
+    dry_run: bool = False,
+) -> list[OrganizeItem]:
+    """Move legacy flat <pid>.cpp files in workspace root into per-contest folders safely."""
+    candidates: list[tuple[int, Path]] = []
+    for p in store.root.glob("*.cpp"):
+        if p.is_file() and p.stem.isdigit():
+            candidates.append((int(p.stem), p))
+    candidates.sort(key=lambda pair: pair[0])
+
+    if not candidates:
+        return []
+
+    contests_synced = False
+    state = store.load_state()
+    items: list[OrganizeItem] = []
+
+    for pid, src in candidates:
+        cid: int | None = None
+        meta = store.load_problem_meta(pid)
+        if meta is not None:
+            cid = meta.contest_id
+        if cid is None:
+            cid = state.problem_index.get(str(pid))
+        if cid is None and client is not None:
+            try:
+                resolved = resolve_problem_meta(client, store, pid)
+                cid = resolved.contest_id
+                contests_synced = True
+                state = store.load_state()
+            except ValueError as exc:
+                items.append(
+                    OrganizeItem(
+                        problem_id=pid,
+                        src=src,
+                        dst=None,
+                        status="skipped_unknown",
+                        reason=str(exc),
+                    )
+                )
+                continue
+
+        if cid is None:
+            items.append(
+                OrganizeItem(
+                    problem_id=pid,
+                    src=src,
+                    dst=None,
+                    status="skipped_unknown",
+                    reason="未找到所属练习（请先登录或运行 `xdoj pull`）",
+                )
+            )
+            continue
+
+        dirname = store.contest_dirname(cid)
+        if not dirname and client is not None and not contests_synced:
+            sync_contest_dirs(client, store)
+            contests_synced = True
+            dirname = store.contest_dirname(cid)
+        if not dirname:
+            dirname = store.register_contest_dir(cid, "")
+
+        dst = store.root / dirname / src.name
+        if dst.exists():
+            items.append(
+                OrganizeItem(
+                    problem_id=pid,
+                    src=src,
+                    dst=dst,
+                    status="skipped_exists",
+                    reason=f"目标文件已存在：{dirname}/{src.name}",
+                )
+            )
+            continue
+
+        if dry_run:
+            items.append(
+                OrganizeItem(
+                    problem_id=pid,
+                    src=src,
+                    dst=dst,
+                    status="planned",
+                    reason=dirname,
+                )
+            )
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dst))
+            items.append(
+                OrganizeItem(
+                    problem_id=pid,
+                    src=src,
+                    dst=dst,
+                    status="moved",
+                    reason=dirname,
+                )
+            )
+
+    return items

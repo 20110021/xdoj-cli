@@ -24,15 +24,19 @@ from xdoj.storage import (
     DEFAULT_SESSION_PATH,
     WorkspaceStore,
     clear_session,
+    find_workspace_root,
     load_session,
     save_session,
 )
 from xdoj.workflows import (
     LocalTestReport,
     SubmitOutcome,
+    ensure_contest_dir,
+    organize_workspace,
     pull_problem,
     run_local_tests,
     submit_and_poll,
+    sync_contest_dirs,
 )
 
 app = typer.Typer(
@@ -47,7 +51,14 @@ def get_session_path() -> Path:
 
 
 def get_workspace_root() -> Path:
-    return Path.cwd()
+    return find_workspace_root(Path.cwd())
+
+
+def _display_rel_path(path: Path, root: Path) -> str:
+    try:
+        return str(path.relative_to(root))
+    except ValueError:
+        return str(path)
 
 
 def build_client(
@@ -296,7 +307,7 @@ def contests() -> None:
     try:
         _, store, client = _open_client()
         with client:
-            items: list[Contest] = client.list_contests()
+            items: list[Contest] = sync_contest_dirs(client, store)
         active_cid = store.load_state().active_contest_id
         table = Table(title="XDOJ 练习列表")
         table.add_column("编号", style="cyan", justify="right")
@@ -326,12 +337,15 @@ def use(contest_id: Annotated[int, typer.Argument(help="练习编号")]) -> None
         with client:
             client.select_contest(contest_id)
             problems = client.list_problems(contest_id)
+            ensure_contest_dir(client, store, contest_id)
         state = store.load_state()
         state.active_contest_id = contest_id
         for p in problems:
             state.problem_index[str(p.id)] = contest_id
         store.save_state(state)
-        console.print(f"[green]✓ 已切换到练习 {contest_id}[/green]")
+        cdir = store.contest_dirname(contest_id)
+        dir_hint = f"（目录：{cdir}/）" if cdir else ""
+        console.print(f"[green]✓ 已切换到练习 {contest_id}{escape(dir_hint)}[/green]")
         _render_problems_table(contest_id, problems)
     except Exception as exc:
         _handle_error(exc)
@@ -380,9 +394,10 @@ def pull(
                     return
                 for p in problems:
                     res = pull_problem(client, store, p.id, contest_id=cid)
+                    rel = _display_rel_path(res.source_path, store.root)
                     tpl_note = "新建模板" if res.created_template else "保留已有文件"
                     console.print(
-                        f"[green]✓[/green] {p.id} {p.title}（样例 {res.sample_count} 组，{tpl_note}：{res.source_path.name}）"
+                        f"[green]✓[/green] {p.id} {escape(p.title)}（样例 {res.sample_count} 组，{tpl_note}：{escape(rel)}）"
                     )
                 return
 
@@ -390,14 +405,15 @@ def pull(
                 raise ValueError("请提供题号（如 `xdoj pull 458`）或使用 `--all`。")
 
             res = pull_problem(client, store, problem_id, contest_id=contest)
+            rel = _display_rel_path(res.source_path, store.root)
             ptype = "函数题（已下载 main.cpp）" if res.meta.solution_type == 1 else "完整程序"
             tpl_note = (
-                f"已生成模板：{res.source_path.name}"
+                f"已生成模板：{rel}"
                 if res.created_template
-                else f"已保留现有代码：{res.source_path.name}"
+                else f"已保留现有代码：{rel}"
             )
             console.print(
-                f"[green]✓ 题目 {res.meta.id}《{res.meta.title}》拉取完成[/green] | {ptype} | 样例 {res.sample_count} 组 | {tpl_note}"
+                f"[green]✓ 题目 {res.meta.id}《{escape(res.meta.title)}》拉取完成[/green] | {ptype} | 样例 {res.sample_count} 组 | {escape(tpl_note)}"
             )
             if res.sample_count == 0:
                 console.print(
@@ -578,6 +594,7 @@ def test(
             source_path=file,
             compiler=compiler or cfg.compiler,
             mode=mode,
+            cwd=Path.cwd(),
         )
         _render_test_report(report, match_mode=mode)
         if not report.passed:
@@ -614,6 +631,7 @@ def _run_submit_flow(
                     compiler=compiler or cfg.compiler,
                     match_mode=mode,
                     on_poll=lambda msg: status.update(msg),
+                    cwd=Path.cwd(),
                 )
         if report is not None:
             _render_test_report(report, match_mode=mode)
@@ -717,6 +735,61 @@ def status(
                     r.submit_time,
                 )
             console.print(table)
+    except Exception as exc:
+        _handle_error(exc)
+
+
+@app.command()
+def organize(
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="仅预览移动方案，不实际移动文件")
+    ] = False,
+) -> None:
+    """将工作区根目录中平铺的 <题号>.cpp 按所属练习自动整理到对应子文件夹（绝不覆盖已有文件）。"""
+    try:
+        session_path = get_session_path()
+        cfg = load_session(session_path)
+        store = WorkspaceStore(get_workspace_root())
+        has_auth = bool(cfg.base_url and (cfg.jsessionid or (cfg.saved_user_id and cfg.saved_password)))
+        if has_auth:
+            with build_client(cfg, lambda updated: save_session(updated, session_path)) as client:
+                items = organize_workspace(store, client=client, dry_run=dry_run)
+        else:
+            items = organize_workspace(store, client=None, dry_run=dry_run)
+
+        if not items:
+            console.print("[green]✓ 工作区根目录下没有需要整理的平铺 <题号>.cpp 文件。[/green]")
+            return
+
+        table = Table(title="工作区文件整理预览" if dry_run else "工作区文件整理结果")
+        table.add_column("源文件", style="cyan")
+        table.add_column("状态", justify="center")
+        table.add_column("目标路径 / 说明")
+
+        moved_cnt = 0
+        skipped_cnt = 0
+        for it in items:
+            if it.status == "moved":
+                badge = "[green]✓ 已移动[/green]"
+                detail = _display_rel_path(it.dst, store.root) if it.dst else ""
+                moved_cnt += 1
+            elif it.status == "planned":
+                badge = "[blue]→ 将移动[/blue]"
+                detail = _display_rel_path(it.dst, store.root) if it.dst else ""
+                moved_cnt += 1
+            elif it.status == "skipped_exists":
+                badge = "[yellow]⚠ 已存在跳过[/yellow]"
+                detail = it.reason
+                skipped_cnt += 1
+            else:
+                badge = "[dim]- 未识别跳过[/dim]"
+                detail = it.reason
+                skipped_cnt += 1
+            table.add_row(it.src.name, badge, escape(detail))
+
+        console.print(table)
+        verb = "计划移动" if dry_run else "已移动"
+        console.print(f"[bold]{verb} {moved_cnt} 个，跳过 {skipped_cnt} 个。[/bold]")
     except Exception as exc:
         _handle_error(exc)
 
