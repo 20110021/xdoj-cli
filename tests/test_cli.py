@@ -332,7 +332,14 @@ def test_cli_parity_pull_short_a_offline_test_and_status_detail_summary(
     # 1. `xdoj pull -a` short option works and scaffolds inside contest folder
     res_pull = runner.invoke(cli_mod.app, ["pull", "-a"])
     assert res_pull.exit_code == 0, res_pull.output
-    assert (ws / "练习1-函数基础" / "102.cpp").exists()
+    f102 = ws / "练习1-函数基础" / "102.cpp"
+    assert f102.exists()
+
+    # `xdoj pull -a -f` overwrites existing template with statement comment
+    f102.write_text("// old template without statement\n", encoding="utf-8")
+    res_force = runner.invoke(cli_mod.app, ["pull", "-a", "-f"])
+    assert res_force.exit_code == 0, res_force.output
+    assert "Recursive Series" in f102.read_text(encoding="utf-8")
 
     # 2. `xdoj test` runs completely offline (never constructs HTTP client) when cached
     runner.invoke(cli_mod.app, ["pull", "101"])

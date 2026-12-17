@@ -65,10 +65,11 @@ xdoj contests
 xdoj use <练习编号>
 xdoj list
 
-# 3. 拉取题目（下载 PDF、提取样例、函数题自动下 main.cpp，自动在 `<练习标题>/<题号>.cpp` 生成模板，已有代码绝不覆盖）
+# 3. 拉取题目（下载 PDF、提取样例、函数题自动下 main.cpp，并在 `<练习标题>/<题号>.cpp` 顶部以注释写入题面内容，已有代码绝不覆盖）
 xdoj pull <题号>
-# 拉取当前练习全部未 AC 题：
+# 拉取当前练习全部未 AC 题（如需用含题面注释的新模板强制覆盖已有空文件，可加 --force / -f）：
 xdoj pull --all
+xdoj pull --all --force
 
 # 如果工作区根目录有旧版本平铺的 <题号>.cpp，可一键按练习归类到对应子文件夹：
 xdoj organize --dry-run   # 先预览

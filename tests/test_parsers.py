@@ -122,3 +122,21 @@ def test_sample_parser_ignores_prose_and_matches_pointer_prototype():
     ptr_main = "#include <stdio.h>\nint *fun(int *a, int n);\nint main(){return 0;}\n"
     tpl = generate_cpp_template(801, "指针函数", solution_type=1, main_cpp=ptr_main)
     assert "int *fun(int *a, int n) {" in tpl
+
+
+def test_generate_cpp_template_embeds_statement_comment_and_escapes_block_close():
+    tpl = generate_cpp_template(
+        101,
+        "素数判定",
+        solution_type=0,
+        statement_text="问题描述：\n判断素数 /* 注意边界 */\n输入样例 1：\n3\n",
+    )
+    assert "/*" in tpl and "*/" in tpl
+    assert "判断素数 /* 注意边界 * /" in tpl
+    assert "输入样例 1：" in tpl
+    assert "int main()" in tpl
+    # Only one closing */ for the comment block
+    assert tpl.count("*/") == 1
+
+    tpl_empty = generate_cpp_template(101, "素数判定", solution_type=0, statement_text="   \n")
+    assert "/*" not in tpl_empty

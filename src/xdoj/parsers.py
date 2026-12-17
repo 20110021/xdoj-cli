@@ -210,22 +210,36 @@ def _extract_non_main_prototypes(main_cpp: str) -> list[str]:
     return prototypes
 
 
+def _format_statement_comment(statement_text: str | None) -> str:
+    """Wrap extracted problem statement text in a foldable C++ block comment safely."""
+    if not statement_text or not statement_text.strip():
+        return ""
+    lines = [ln.rstrip() for ln in statement_text.strip().splitlines()]
+    body = "\n".join(lines)
+    while "*/" in body:
+        body = body.replace("*/", "* /")
+    return f"/*\n{body}\n*/\n"
+
+
 def generate_cpp_template(
     problem_id: int,
     title: str,
     solution_type: int,
     main_cpp: str | None = None,
+    statement_text: str | None = None,
 ) -> str:
     """Generate an initial .cpp starter template for full-program or function-snippet problems."""
     header = f"// XDOJ Problem {problem_id}: {title}\n"
+    comment_block = _format_statement_comment(statement_text)
     if solution_type == 1:
         prototypes = _extract_non_main_prototypes(main_cpp or "")
         if len(prototypes) == 1:
             sig = prototypes[0].rstrip(";").strip()
             return (
                 header
-                + "// 题型：程序片段（仅提交函数实现，无需写 main 函数）\n\n"
-                + "#include <stdio.h>\n\n"
+                + "// 题型：程序片段（仅提交函数实现，无需写 main 函数）\n"
+                + comment_block
+                + "\n#include <stdio.h>\n\n"
                 + f"{sig} {{\n"
                 + "    // TODO: implement\n"
                 + "}\n"
@@ -239,12 +253,15 @@ def generate_cpp_template(
             header
             + "// 题型：程序片段（仅提交函数实现，无需写 main 函数）\n"
             + hints
+            + comment_block
             + "\n#include <stdio.h>\n\n"
             + "// TODO: 在此实现题目要求的函数\n"
         )
 
     return (
         header
+        + comment_block
+        + ("\n" if comment_block else "")
         + "#include <iostream>\n"
         + "using namespace std;\n\n"
         + "int main() {\n"

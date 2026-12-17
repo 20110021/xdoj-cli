@@ -379,6 +379,9 @@ def pull(
         bool, typer.Option("--all", "-a", help="拉取当前练习中全部未 AC 的题目")
     ] = False,
     contest: Annotated[Optional[int], typer.Option("--contest", "-c", help="指定练习编号")] = None,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="强制用最新含题面注释的模板覆盖已有 .cpp 文件")
+    ] = False,
 ) -> None:
     """拉取题面 PDF、解析样例、下载函数题 main.cpp，并按需生成初始 .cpp 模板。"""
     try:
@@ -393,9 +396,14 @@ def pull(
                     console.print(f"[green]练习 {cid} 中所有题目都已 AC！[/green]")
                     return
                 for p in problems:
-                    res = pull_problem(client, store, p.id, contest_id=cid)
+                    res = pull_problem(client, store, p.id, contest_id=cid, force=force)
                     rel = _display_rel_path(res.source_path, store.root)
-                    tpl_note = "新建模板" if res.created_template else "保留已有文件"
+                    if force:
+                        tpl_note = "已覆盖模板"
+                    elif res.created_template:
+                        tpl_note = "新建模板"
+                    else:
+                        tpl_note = "保留已有文件"
                     console.print(
                         f"[green]✓[/green] {p.id} {escape(p.title)}（样例 {res.sample_count} 组，{tpl_note}：{escape(rel)}）"
                     )
@@ -404,14 +412,15 @@ def pull(
             if problem_id is None:
                 raise ValueError("请提供题号（如 `xdoj pull 458`）或使用 `--all`。")
 
-            res = pull_problem(client, store, problem_id, contest_id=contest)
+            res = pull_problem(client, store, problem_id, contest_id=contest, force=force)
             rel = _display_rel_path(res.source_path, store.root)
             ptype = "函数题（已下载 main.cpp）" if res.meta.solution_type == 1 else "完整程序"
-            tpl_note = (
-                f"已生成模板：{rel}"
-                if res.created_template
-                else f"已保留现有代码：{rel}"
-            )
+            if force:
+                tpl_note = f"已强制覆盖模板：{rel}"
+            elif res.created_template:
+                tpl_note = f"已生成模板：{rel}"
+            else:
+                tpl_note = f"已保留现有代码：{rel}"
             console.print(
                 f"[green]✓ 题目 {res.meta.id}《{escape(res.meta.title)}》拉取完成[/green] | {ptype} | 样例 {res.sample_count} 组 | {escape(tpl_note)}"
             )

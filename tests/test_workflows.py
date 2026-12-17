@@ -162,8 +162,17 @@ def test_pull_never_overwrites_existing_source_file(tmp_path: Path):
     assert res102.created_template
     assert res102.source_path == tmp_path / "练习1" / "102.cpp"
     assert (tmp_path / "练习1" / "102.cpp").exists()
-    assert "double compute(int n)" in (tmp_path / "练习1" / "102.cpp").read_text(encoding="utf-8")
+    content102 = (tmp_path / "练习1" / "102.cpp").read_text(encoding="utf-8")
+    assert "double compute(int n)" in content102
+    assert "Recursive Series" in content102
     assert (tmp_path / ".xdoj" / "problems" / "102" / "main.cpp").exists()
+
+    # With force=True, existing file IS overwritten with fresh statement-comment template
+    res101_force = pull_problem(client, store, 101, contest_id=10, force=True)
+    assert res101_force.created_template
+    updated101 = existing.read_text(encoding="utf-8")
+    assert "Prime Check" in updated101
+    assert "// my precious code" not in updated101
 
 
 def test_submit_blocks_when_local_tests_fail_and_allows_no_test_bypass(tmp_path: Path):

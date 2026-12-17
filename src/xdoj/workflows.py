@@ -178,8 +178,9 @@ def pull_problem(
     store: WorkspaceStore,
     problem_id: int,
     contest_id: int | None = None,
+    force: bool = False,
 ) -> PullResult:
-    """Download problem PDF, extract text & samples, download main.cpp if snippet, and non-destructively scaffold <contest_dir>/<pid>.cpp."""
+    """Download problem PDF, extract text & samples, download main.cpp if snippet, and scaffold <contest_dir>/<pid>.cpp."""
     meta = resolve_problem_meta(client, store, problem_id, contest_id=contest_id)
     ensure_contest_dir(client, store, meta.contest_id)
     state = store.load_state()
@@ -211,7 +212,20 @@ def pull_problem(
     preferred = store.preferred_source_path(problem_id, contest_id=meta.contest_id)
     legacy_flat = store.root / f"{problem_id}.cpp"
     created_template = False
-    if preferred.exists():
+    if force:
+        target = preferred if preferred.exists() or not legacy_flat.exists() else legacy_flat
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tpl = generate_cpp_template(
+            problem_id=problem_id,
+            title=meta.title,
+            solution_type=meta.solution_type,
+            main_cpp=main_cpp,
+            statement_text=statement_text,
+        )
+        target.write_text(tpl, encoding="utf-8")
+        source_path = target
+        created_template = True
+    elif preferred.exists():
         source_path = preferred
     elif legacy_flat.exists():
         source_path = legacy_flat
@@ -222,6 +236,7 @@ def pull_problem(
             title=meta.title,
             solution_type=meta.solution_type,
             main_cpp=main_cpp,
+            statement_text=statement_text,
         )
         preferred.write_text(tpl, encoding="utf-8")
         source_path = preferred
