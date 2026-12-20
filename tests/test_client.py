@@ -354,3 +354,25 @@ def test_client_handles_json_null_numeric_fields():
     runs = client.list_judge_runs(800)
     assert runs[0].run_time_ms == 0
     assert runs[0].memory_kb == 0
+
+
+def test_http_500_on_contest_endpoint_recovers_via_select_contest():
+    selected = False
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal selected
+        if req.url.path == "/xdoj-ssm/team/selectContest.do":
+            selected = True
+            return httpx.Response(200, json={"code": 0, "info": "success"})
+        if req.url.path == "/xdoj-ssm/contest/problems.do":
+            if not selected:
+                return httpx.Response(500, text="ClassCastException")
+            return httpx.Response(200, text=_fixture_text("contest_problems.json"))
+        return httpx.Response(404)
+
+    cfg = SessionConfig(base_url=BASE_URL, jsessionid="S1", user_id="20260000001")
+    client = XDOJClient(cfg, transport=httpx.MockTransport(handler))
+    problems = client.list_problems(10)
+    assert selected is True
+    assert len(problems) == 2
+    assert problems[0].id == 101

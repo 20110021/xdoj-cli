@@ -320,6 +320,22 @@ class XDOJClient:
             if _is_login_redirect(resp):
                 raise AuthError("自动续登后仍被重定向至登录页，请手动 `xdoj login`。")
 
+        if (
+            resp.status_code == 500
+            and contest_id is not None
+            and allow_relogin
+            and path != "/team/selectContest.do"
+        ):
+            # XDOJ throws HTTP 500 (ClassCastException / NullPointerException) on contest-scoped
+            # endpoints when the Tomcat session hasn't selected a contest yet (or expired without 302).
+            # Calling select_contest() restores the contest context and triggers 302 auto-relogin if needed.
+            self.select_contest(contest_id)
+            resp = self._http.request(
+                method, path, headers=self._headers(extra_headers), **kwargs
+            )
+            if _is_login_redirect(resp):
+                raise AuthError("会话已过期，请重新运行 `xdoj login` 登录。")
+
         if resp.status_code >= 400:
             raise XDOJError(f"请求 {path} 失败：HTTP {resp.status_code}")
         return resp
