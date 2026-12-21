@@ -140,3 +140,51 @@ def test_generate_cpp_template_embeds_statement_comment_and_escapes_block_close(
 
     tpl_empty = generate_cpp_template(101, "素数判定", solution_type=0, statement_text="   \n")
     assert "/*" not in tpl_empty
+
+
+def test_sample_parser_handles_nested_subheaders_chinese_numerals_and_kangxi_radicals():
+    # Nested parent header ("输入样例") + sub-headers ("样例 1 输入", "样例 2 输入")
+    nested = (
+        "输入样例\n"
+        "样例 1 输入\n"
+        "[(d+f)*{}2]\n"
+        "样例 2 输入\n"
+        "[(2+3))\n"
+        "输出样例\n"
+        "样例 1 输出\n"
+        "yes\n"
+        "样例 2 输出\n"
+        "no\n"
+    )
+    s_nested = parse_samples_from_text(nested)
+    assert len(s_nested) == 2
+    assert s_nested[0].input_text == "[(d+f)*{}2]\n"
+    assert s_nested[0].expected_output == "yes\n"
+    assert s_nested[1].input_text == "[(2+3))\n"
+    assert s_nested[1].expected_output == "no\n"
+
+    # Chinese numeral suffixes ("输入样例一：", "输出样例一：")
+    zh_nums = (
+        "输入样例一：123\n"
+        "输出样例一：123\n"
+        "输入样例二：-456\n"
+        "输出样例二：-456\n"
+    )
+    s_zh = parse_samples_from_text(zh_nums)
+    assert len(s_zh) == 2
+    assert s_zh[0].input_text == "123\n"
+    assert s_zh[1].expected_output == "-456\n"
+
+    # Kangxi radical U+2F0A ("输⼊样例" instead of "输入样例")
+    kangxi = (
+        "输\u2f0a样例\n"
+        "样例 1 输\u2f0a\n"
+        "2 2\n"
+        "输出样例\n"
+        "样例 1 输出\n"
+        "1 2 3 4\n"
+    )
+    s_kx = parse_samples_from_text(kangxi)
+    assert len(s_kx) == 1
+    assert s_kx[0].input_text == "2 2\n"
+    assert s_kx[0].expected_output == "1 2 3 4\n"

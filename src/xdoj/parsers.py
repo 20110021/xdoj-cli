@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import io
 import re
+import unicodedata
 
 from bs4 import BeautifulSoup
 from pypdf import PdfReader
 
 from xdoj.models import LanguageOption, SampleCase, SubmitFormMeta
 
+_ZH_NUM = r"(?:\d+|[一二三四五六七八九十]+)"
+
 _SAMPLE_HEADER_RE = re.compile(
     r"^\s*(?:"
-    r"(?P<zh_prefix>主函数\s*)?(?P<zh_kind>输入|输出)\s*(?:样例|示例)\s*(?P<zh_num>\d*)"
+    rf"(?P<zh_prefix>主函数\s*)?(?P<zh_kind>输入|输出)\s*(?:样例|示例)\s*(?P<zh_num>{_ZH_NUM})?"
     r"|"
-    r"(?:样例|示例)\s*(?P<zh_rev_kind>输入|输出)\s*(?P<zh_rev_num>\d*)"
+    rf"(?:样例|示例)\s*(?P<zh_mid_num>{_ZH_NUM})?\s*(?P<zh_rev_kind>输入|输出)\s*(?P<zh_rev_num>{_ZH_NUM})?"
     r"|"
     r"Sample\s+(?P<en_kind>Input|Output)\s*(?P<en_num>\d*)"
     r")(?:\s*[:：]\s*|\s+|\s*$)(?P<inline>.*)$",
@@ -140,7 +143,9 @@ def parse_samples_from_text(text: str) -> list[SampleCase]:
     current: tuple[str, str, list[str], bool] | None = None
 
     for line in raw_lines:
-        m = _SAMPLE_HEADER_RE.match(line)
+        # Normalize Kangxi radicals (e.g. U+2F0A '⼊' -> '入') when checking headers
+        norm_line = unicodedata.normalize("NFKC", line)
+        m = _SAMPLE_HEADER_RE.match(norm_line)
         if m:
             if current is not None:
                 sections.append(current)
@@ -149,7 +154,7 @@ def parse_samples_from_text(text: str) -> list[SampleCase]:
                 num = m.group("zh_num") or ""
             elif m.group("zh_rev_kind"):
                 kind = "input" if m.group("zh_rev_kind") == "输入" else "output"
-                num = m.group("zh_rev_num") or ""
+                num = m.group("zh_mid_num") or m.group("zh_rev_num") or ""
             else:
                 kind = "input" if m.group("en_kind").lower() == "input" else "output"
                 num = m.group("en_num") or ""
@@ -159,7 +164,7 @@ def parse_samples_from_text(text: str) -> list[SampleCase]:
             continue
 
         if current is not None:
-            if _STOP_SECTION_RE.match(line):
+            if _STOP_SECTION_RE.match(norm_line):
                 sections.append(current)
                 current = None
             else:
@@ -172,6 +177,9 @@ def parse_samples_from_text(text: str) -> list[SampleCase]:
     outputs: list[str] = []
     for kind, _num, buf, had_inline in sections:
         cleaned = _clean_sample_block(list(buf), had_inline)
+        if not cleaned:
+            # Skip empty wrapper headings such as "输入样例\n样例 1 输入\n..."
+            continue
         if kind == "input":
             inputs.append(cleaned)
         else:
