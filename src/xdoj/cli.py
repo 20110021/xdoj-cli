@@ -257,6 +257,9 @@ def login(
     no_save_password: Annotated[
         bool, typer.Option("--no-save-password", help="仅保存当前会话 Cookie，不落盘密码")
     ] = False,
+    switch: Annotated[
+        bool, typer.Option("--switch", help="忽略本地已保存凭证，重新输入学号和密码（用于切换账号）")
+    ] = False,
     cookie: Annotated[
         Optional[str],
         typer.Option("--cookie", help="直接导入浏览器中的 JSESSIONID（避免多端互踢）"),
@@ -266,7 +269,7 @@ def login(
         typer.Option("--base-url", help="XDOJ 站点根地址（例如 http://<host>/xdoj-ssm，也可通过 XDOJ_BASE_URL 设置）"),
     ] = None,
 ) -> None:
-    """登录 XDOJ（默认保存本地 0600 凭证以支持过期自动无感续登）。"""
+    """登录 XDOJ（默认保存本地 0600 凭证并长期自动续登；已有凭证时直接运行可一键复用）。"""
     session_path = get_session_path()
     cfg = load_session(session_path)
     if base_url:
@@ -283,10 +286,32 @@ def login(
                 )
                 return
 
+            if (
+                not switch
+                and not user_id
+                and not password
+                and cfg.saved_user_id
+                and cfg.saved_password
+            ):
+                updated = client.login(
+                    cfg.saved_user_id,
+                    cfg.saved_password,
+                    save_password=not no_save_password,
+                )
+                console.print(
+                    f"[green]✓ 已复用本地凭证登录：{updated.user_name or cfg.saved_user_id} ({updated.user_id})[/green]"
+                    " — 平时无需每次手动登录，会话过期会自动续登（换号请用 `--switch`）"
+                )
+                return
+
             uid = user_id or typer.prompt("学号")
             pwd = password or typer.prompt("密码", hide_input=True)
             updated = client.login(uid, pwd, save_password=not no_save_password)
-            mode_note = "已开启过期自动续登（~/.config/xdoj/session.json, 0600）" if not no_save_password else "仅保存本次会话 Cookie"
+            mode_note = (
+                "已保存本地凭证（~/.config/xdoj/session.json, 0600），长期有效且过期自动续登"
+                if not no_save_password
+                else "仅保存本次会话 Cookie"
+            )
             console.print(
                 f"[green]✓ 登录成功：{updated.user_name or uid} ({updated.user_id})[/green] — {mode_note}"
             )

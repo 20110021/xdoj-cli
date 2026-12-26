@@ -29,10 +29,35 @@ _STOP_SECTION_RE = re.compile(
     re.IGNORECASE,
 )
 
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+
+_TRAILING_ZH_NOTE_RE = re.compile(
+    r"^(?P<data>.+?)\s*[（(][^()（）]*[\u4e00-\u9fff][^()（）]*[）)]\s*$"
+)
+
 _FUNC_PROTO_RE = re.compile(
     r"^\s*(?:extern\s+)?(?:static\s+)?(?:inline\s+)?"
     r"[A-Za-z_][\w\s\*&:<>]*?(?:\s+|\s*[\*&]+\s*)[A-Za-z_]\w*\s*\([^;{}]*\)\s*;\s*$"
 )
+
+
+def _normalize_kangxi_radicals(text: str) -> str:
+    """Normalize CJK/Kangxi radicals (e.g. U+2F0A '⼊' -> '入') without altering full-width punctuation."""
+    return "".join(
+        unicodedata.normalize("NFKC", ch) if "\u2e80" <= ch <= "\u2fd5" else ch
+        for ch in text
+    )
+
+
+def _strip_trailing_zh_annotation(line: str) -> str:
+    """Strip PDF author notes like '123（整数）' / '-456（字符串）' appended to non-Chinese sample data."""
+    m = _TRAILING_ZH_NOTE_RE.match(line)
+    if not m:
+        return line
+    data = m.group("data").rstrip()
+    if not data or _CJK_CHAR_RE.search(data):
+        return line
+    return data
 
 
 def parse_user_info(contests_html: str) -> tuple[str, str]:
@@ -130,6 +155,7 @@ def _clean_sample_block(lines: list[str], had_inline: bool) -> str:
             (ln[min_indent:] if len(ln) >= min_indent else ln).rstrip()
             for ln in lines
         ]
+    cleaned = [_strip_trailing_zh_annotation(ln) for ln in cleaned]
     return "\n".join(cleaned) + "\n"
 
 
@@ -143,8 +169,8 @@ def parse_samples_from_text(text: str) -> list[SampleCase]:
     current: tuple[str, str, list[str], bool] | None = None
 
     for line in raw_lines:
-        # Normalize Kangxi radicals (e.g. U+2F0A '⼊' -> '入') when checking headers
-        norm_line = unicodedata.normalize("NFKC", line)
+        # Normalize Kangxi radicals (e.g. U+2F0A '⼊' -> '入') without altering full-width punctuation
+        norm_line = _normalize_kangxi_radicals(line)
         m = _SAMPLE_HEADER_RE.match(norm_line)
         if m:
             if current is not None:

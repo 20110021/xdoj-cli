@@ -188,3 +188,38 @@ def test_sample_parser_handles_nested_subheaders_chinese_numerals_and_kangxi_rad
     assert len(s_kx) == 1
     assert s_kx[0].input_text == "2 2\n"
     assert s_kx[0].expected_output == "1 2 3 4\n"
+
+
+def test_sample_parser_strips_trailing_chinese_notes_and_preserves_fullwidth_inline():
+    annotated = (
+        "输入样例一：123（整数）\n"
+        "输出样例一：123（字符串）\n"
+        "输入样例二：-456 (整数)\n"
+        "输出样例二：-456（字符串）\n"
+    )
+    s_ann = parse_samples_from_text(annotated)
+    assert len(s_ann) == 2
+    assert s_ann[0].input_text == "123\n"
+    assert s_ann[0].expected_output == "123\n"
+    assert s_ann[1].input_text == "-456\n"
+    assert s_ann[1].expected_output == "-456\n"
+
+    # Full-width punctuation and Chinese text with parens must NOT be corrupted by NFKC or stripped
+    fullwidth_zh = (
+        "输入样例：你好，世界\n"
+        "输出样例：结果（共3项）\n"
+    )
+    s_fw = parse_samples_from_text(fullwidth_zh)
+    assert len(s_fw) == 1
+    assert s_fw[0].input_text == "你好，世界\n"
+    assert s_fw[0].expected_output == "结果（共3项）\n"
+
+    # ASCII parentheses without Chinese characters remain untouched
+    ascii_parens = (
+        "输入样例：(1+2)*3\n"
+        "输出样例：9 (ok)\n"
+    )
+    s_asc = parse_samples_from_text(ascii_parens)
+    assert len(s_asc) == 1
+    assert s_asc[0].input_text == "(1+2)*3\n"
+    assert s_asc[0].expected_output == "9 (ok)\n"

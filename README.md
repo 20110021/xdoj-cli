@@ -52,13 +52,15 @@ uv tool install --editable .
 ## 快速上手
 
 ```bash
-# 1. 登录（默认指向 http://47.92.139.74/xdoj-ssm，也可通过 --base-url 或环境变量 XDOJ_BASE_URL 覆盖）
+# 1. 登录一次即可长期有效（凭证保存在 ~/.config/xdoj/session.json，过期自动续登；再次运行 `xdoj login` 会自动复用本地凭证，换号加 `--switch`）
 xdoj login
 
 # 如果不想在本地保存密码，可改用：
 # xdoj login --no-save-password
 # 或直接复用浏览器中的 JSESSIONID：
 # xdoj login --cookie <JSESSIONID>
+# 如需切换账号或重新输入密码：
+# xdoj login --switch
 
 # 2. 查看练习列表并切换当前练习
 xdoj contests

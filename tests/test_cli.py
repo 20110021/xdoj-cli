@@ -402,3 +402,41 @@ def test_cli_organize_and_subfolder_execution(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(cli_mod, "get_workspace_root", lambda: cli_mod.find_workspace_root(Path.cwd()))
     res_sub = runner.invoke(cli_mod.app, ["test", "101"])
     assert res_sub.exit_code == 0, res_sub.output
+
+
+def test_cli_login_reuses_saved_credentials_and_switch_prompts(monkeypatch, tmp_path: Path):
+    session_file, _ = _patch_env(monkeypatch, tmp_path)
+    calls: list[tuple[str, str, bool]] = []
+
+    class RecordingClient(StubClient):
+        def login(self, user_id: str, password: str, save_password: bool = True):
+            calls.append((user_id, password, save_password))
+            return super().login(user_id, password, save_password=save_password)
+
+    monkeypatch.setattr(
+        cli_mod,
+        "build_client",
+        lambda cfg, on_update: RecordingClient(cfg, on_update),
+    )
+
+    # First login saves credentials
+    res1 = runner.invoke(cli_mod.app, ["login", "-u", "20260000001", "-p", "secret123"])
+    assert res1.exit_code == 0, res1.output
+    assert session_file.exists()
+    assert calls == [("20260000001", "secret123", True)]
+
+    # Subsequent bare `xdoj login` reuses saved credentials without prompting
+    res2 = runner.invoke(cli_mod.app, ["login"], input="")
+    assert res2.exit_code == 0, res2.output
+    assert calls[-1] == ("20260000001", "secret123", True)
+    assert "复用" in res2.output
+
+    # `xdoj login --switch` forces prompting for new credentials
+    res3 = runner.invoke(cli_mod.app, ["login", "--switch"], input="20260000002\nnewpass\n")
+    assert res3.exit_code == 0, res3.output
+    assert calls[-1] == ("20260000002", "newpass", True)
+
+    # Explicit `-u` still prompts for password instead of reusing old password
+    res4 = runner.invoke(cli_mod.app, ["login", "-u", "20260000003"], input="otherpass\n")
+    assert res4.exit_code == 0, res4.output
+    assert calls[-1] == ("20260000003", "otherpass", True)
